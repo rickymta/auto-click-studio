@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AutoClick Studio</title>
+    <link rel="stylesheet" href="/src/style.css" />
+    <script type="module" src="/src/main.ts"></script>
+  </head>
+  <body>
+    <main class="app">
+      <div class="row">
+        <fieldset class="box settings">
+          <legend>Settings</legend>
+          <label class="field">
+            <span>Mouse</span>
+            <select id="button">
+              <option value="left">Left</option>
+              <option value="right">Right</option>
+              <option value="middle">Middle</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Click</span>
+            <select id="clickType">
+              <option value="single">Single</option>
+              <option value="double">Double</option>
+            </select>
+          </label>
+        </fieldset>
+
+        <fieldset class="box counter">
+          <legend>Counter</legend>
+          <label class="check"><input type="checkbox" id="counterEnabled" /> Counter</label>
+          <label class="counter-value">
+            <input type="number" id="counterLimit" min="1" max="999999999" step="1" />
+            <span class="muted">(Clicks)</span>
+          </label>
+        </fieldset>
+
+        <fieldset class="box hotkey">
+          <legend>Auto Click Hotkey</legend>
+          <div class="hotkey-row">
+            <span class="plus">+</span>
+            <div class="hotkey-selects">
+              <select id="toggleModifier" class="modifier" aria-label="Auto Click hotkey modifier"></select>
+              <select id="toggleKey" class="key" aria-label="Auto Click hotkey key"></select>
+            </div>
+          </div>
+        </fieldset>
+      </div>
+
+      <fieldset class="box interval">
+        <legend>Click Interval</legend>
+        <div class="interval-grid">
+          <label><span>Hours</span><input type="number" data-interval="hours" min="0" max="99" /></label>
+          <label><span>Minutes</span><input type="number" data-interval="minutes" min="0" max="59" /></label>
+          <label><span>Seconds</span><input type="number" data-interval="seconds" min="0" max="59" /></label>
+          <label><span>1/10 s</span><input type="number" data-interval="tenths" min="0" max="9" /></label>
+          <label><span>1/100 s</span><input type="number" data-interval="hundredths" min="0" max="9" /></label>
+          <label><span>1/1000 s</span><input type="number" data-interval="thousandths" min="0" max="9" /></label>
+        </div>
+      </fieldset>
+
+      <div class="row">
+        <fieldset class="box options">
+          <legend class="sr-only">Options</legend>
+          <label class="check" title="Click where the pointer was when clicking started, even if the mouse moves">
+            <input type="checkbox" id="freezePointer" /> Freeze Pointer
+          </label>
+          <label class="check" title="Keep this window above other windows">
+            <input type="checkbox" id="keepOnTop" /> Keep on Top
+          </label>
+          <label class="check" title="Minimize this window while clicking">
+            <input type="checkbox" id="hideOnStart" /> Hide AutoClick
+          </label>
+          <label class="check" title="Bring this window back when clicking stops">
+            <input type="checkbox" id="showOnStop" /> Show AutoClick
+          </label>
+        </fieldset>
+
+        <fieldset class="box smart">
+          <legend>Smart Click</legend>
+          <label class="check" title="Click the recorded points in turn">
+            <input type="checkbox" id="smartClick" /> Smart Click
+          </label>
+          <div class="records">
+            <span>Records:</span>
+            <output id="recordCount">0</output>
+          </div>
+          <button type="button" id="clearRecords">Clear</button>
+        </fieldset>
+
+        <fieldset class="box hotkey">
+          <legend>Record Hotkey</legend>
+          <div class="hotkey-row">
+            <span class="plus">+</span>
+            <div class="hotkey-selects">
+              <select id="recordModifier" class="modifier" aria-label="Record hotkey modifier"></select>
+              <select id="recordKey" class="key" aria-label="Record hotkey key"></select>
+            </div>
+          </div>
+        </fieldset>
+      </div>
+
+      <div class="actions">
+        <button type="button" id="resetSettings">Reset Settings</button>
+        <button type="button" id="helpButton">Help</button>
+      </div>
+
+      <div id="status" class="status" role="status" aria-live="polite">
+        <strong id="statusTitle">AUTOCLICK IS STOPPED</strong>
+        <span id="statusDetail"></span>
+      </div>
+      <p id="message" class="message" hidden></p>
+    </main>
+
+    <dialog id="helpDialog">
+      <h2>How to use</h2>
+      <ol>
+        <li>Pick the mouse button, single or double click, and the interval between clicks.</li>
+        <li>Point at the target and press the <b>Auto Click hotkey</b> (default <kbd>F3</kbd>) to start. Press it
+          again to stop.</li>
+        <li><b>Counter</b>: stop by itself after that many clicks.</li>
+        <li><b>Freeze Pointer</b>: keep clicking where the pointer was when you started, even if you move the
+          mouse.</li>
+        <li><b>Smart Click</b>: point somewhere and press the <b>Record hotkey</b> (default <kbd>F4</kbd>) to add a
+          point. With Smart Click on, clicks go to the recorded points in turn. <b>Clear</b> forgets them.</li>
+        <li><b>Hide AutoClick</b> minimizes this window while clicking; <b>Show AutoClick</b> brings it back when
+          clicking stops.</li>
+      </ol>
+      <p class="muted">Hotkeys work in any program. Windows does not let a normal program click into windows that run
+        as administrator.</p>
+      <form method="dialog"><button>Close</button></form>
+    </dialog>
+  </body>
+</html>

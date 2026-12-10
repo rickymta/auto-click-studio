@@ -1,0 +1,302 @@
+:root {
+  --bg: #f3f4f7;
+  --panel: #ffffff;
+  --line: #c9ced8;
+  --text: #1d2330;
+  --muted: #667085;
+  --accent: #1f5fbf;
+  --accent-soft: #e6efff;
+  --run: #157347;
+  --run-soft: #e3f5eb;
+  --stop: #1f5fbf;
+  --danger: #b42318;
+  color-scheme: light;
+  font-family: "Segoe UI", system-ui, sans-serif;
+  font-size: 13px;
+  color: var(--text);
+  background: var(--bg);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  user-select: none;
+}
+
+.app {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+}
+
+.row {
+  display: flex;
+  gap: 8px;
+}
+
+.box {
+  margin: 0;
+  padding: 4px 8px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  min-width: 0;
+}
+
+.box legend {
+  padding: 0 4px;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+select,
+input[type="number"],
+button {
+  font: inherit;
+  color: inherit;
+}
+
+select,
+input[type="number"] {
+  height: 26px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: #fff;
+  padding: 0 4px;
+}
+
+select:focus-visible,
+input:focus-visible,
+button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+:disabled {
+  opacity: 0.55;
+}
+
+.settings {
+  flex: 0 0 132px;
+}
+
+.field {
+  display: grid;
+  grid-template-columns: 38px 1fr;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.field select {
+  width: 100%;
+}
+
+.counter {
+  flex: 0 0 106px;
+}
+
+.counter-value {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.counter-value input {
+  width: 62px;
+  text-align: right;
+}
+
+.hotkey {
+  flex: 1;
+}
+
+.hotkey-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 100%;
+}
+
+.plus {
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.hotkey-selects {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+  margin-top: 4px;
+}
+
+.hotkey-selects select {
+  width: 100%;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 22px;
+  white-space: nowrap;
+}
+
+.check input {
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.interval-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 6px;
+}
+
+.interval-grid label {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.interval-grid span {
+  color: var(--muted);
+}
+
+.interval-grid input {
+  width: 100%;
+  text-align: right;
+}
+
+.options {
+  flex: 0 0 132px;
+  padding-top: 6px;
+}
+
+.smart {
+  flex: 0 0 106px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.records {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.records output {
+  min-width: 34px;
+  padding: 2px 6px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  text-align: right;
+}
+
+button {
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: #fff;
+  cursor: pointer;
+}
+
+button:hover:not(:disabled) {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.actions button {
+  height: 32px;
+}
+
+.status {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 6px;
+  border: 2px solid var(--stop);
+  border-radius: 6px;
+  background: var(--accent-soft);
+  color: var(--stop);
+}
+
+.status strong {
+  font-size: 15px;
+  letter-spacing: 0.04em;
+}
+
+.status span {
+  font-size: 12px;
+}
+
+.status.running {
+  border-color: var(--run);
+  background: var(--run-soft);
+  color: var(--run);
+}
+
+.message {
+  margin: 0;
+  color: var(--danger);
+  text-align: center;
+}
+
+dialog {
+  max-width: 380px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px 16px;
+  user-select: text;
+}
+
+dialog h2 {
+  margin: 0 0 6px;
+  font-size: 15px;
+}
+
+dialog ol {
+  margin: 0;
+  padding-left: 18px;
+  line-height: 1.45;
+}
+
+dialog form {
+  display: flex;
+  justify-content: flex-end;
+}
+
+kbd {
+  padding: 0 4px;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: var(--bg);
+  font: inherit;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
