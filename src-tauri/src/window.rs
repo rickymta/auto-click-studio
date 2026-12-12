@@ -44,7 +44,19 @@ pub fn point_lparam(p: Point) -> isize {
     ((y << 16) | x) as i32 as isize
 }
 
-pub use imp::{client_center, info, list_windows, post_click, root_at, screen_to_client};
+/// A window's client area on screen, in physical pixels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct ClientRect {
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+}
+
+pub use imp::{
+    client_center, client_rect, info, is_own, list_windows, post_click, root_at,
+    screen_to_client,
+};
 
 #[cfg(windows)]
 mod imp {
@@ -148,6 +160,11 @@ mod imp {
             && !title(h).trim().is_empty()
     }
 
+    /// Whether a window belongs to this program (main window or overlay).
+    pub fn is_own(h: Hwnd) -> bool {
+        pid(hwnd(h)) == std::process::id()
+    }
+
     pub fn info(h: Hwnd) -> Option<WindowInfo> {
         // SAFETY: IsWindow accepts any value.
         if unsafe { IsWindow(hwnd(h)) } == 0 {
@@ -196,6 +213,20 @@ mod imp {
         // SAFETY: `r` is writable.
         let ok = unsafe { GetClientRect(hwnd(h), &mut r) } != 0;
         ok.then_some(Point { x: (r.right - r.left) / 2, y: (r.bottom - r.top) / 2 })
+    }
+
+    /// Where the client area is on screen, and its size.
+    pub fn client_rect(h: Hwnd) -> Option<super::ClientRect> {
+        let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+        let mut origin = POINT { x: 0, y: 0 };
+        // SAFETY: `r` and `origin` are writable.
+        let ok = unsafe { GetClientRect(hwnd(h), &mut r) != 0 && ClientToScreen(hwnd(h), &mut origin) != 0 };
+        ok.then_some(super::ClientRect {
+            x: origin.x,
+            y: origin.y,
+            width: r.right - r.left,
+            height: r.bottom - r.top,
+        })
     }
 
     /// The deepest visible, enabled child under a client point of `root`, with the point in that
@@ -264,6 +295,9 @@ mod imp {
     pub fn info(_: Hwnd) -> Option<WindowInfo> {
         None
     }
+    pub fn is_own(_: Hwnd) -> bool {
+        false
+    }
     pub fn list_windows() -> Vec<WindowInfo> {
         Vec::new()
     }
@@ -274,6 +308,9 @@ mod imp {
         None
     }
     pub fn client_center(_: Hwnd) -> Option<Point> {
+        None
+    }
+    pub fn client_rect(_: Hwnd) -> Option<super::ClientRect> {
         None
     }
     pub fn post_click(_: Hwnd, _: Point, _: MouseButton, _: ClickType) -> Result<(), String> {

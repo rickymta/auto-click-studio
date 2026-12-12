@@ -231,20 +231,55 @@ button:focus-visible {
   padding-top: 6px;
 }
 
-.smart {
-  flex: 0 0 106px;
+.scenario {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
 }
 
-.records {
+.scenario-row {
   display: flex;
   align-items: center;
   gap: 6px;
 }
 
-.records output {
+.scenario-row select {
+  flex: 1;
+  min-width: 0;
+}
+
+.scenario-row button {
+  padding: 0 8px;
+  white-space: nowrap;
+}
+
+.scenario-info {
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.spacer {
+  flex: 1;
+}
+
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+button.primary:hover:not(:disabled) {
+  background: #184c99;
+  color: #fff;
+}
+
+button.danger {
+  color: var(--danger);
+}
+
+.scenario output {
   min-width: 34px;
   padding: 2px 6px;
   border: 1px solid var(--line);

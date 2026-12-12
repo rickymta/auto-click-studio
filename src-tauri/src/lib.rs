@@ -1,6 +1,7 @@
 mod clicker;
 mod config;
 mod input;
+mod scenario;
 mod window;
 
 use std::sync::Mutex;
@@ -8,16 +9,21 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow};
+use tauri::{
+    AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, State, WebviewUrl,
+    WebviewWindow, WebviewWindowBuilder, WindowEvent,
+};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 use clicker::{Clicker, RunPlan, WindowTarget, run_loop};
 use config::{ClickConfig, ClickMode, Hotkey};
-use input::{HighResTimer, Record, SystemInput};
-use window::{Hwnd, WindowInfo};
+use input::{HighResTimer, SystemInput};
+use scenario::{Library, Scenario, Step, TargetMatch, match_window};
+use window::{ClientRect, Hwnd, WindowInfo};
 
 /// Status updates go out at most this often while clicking, plus once when it stops.
 const STATUS_EVERY: Duration = Duration::from_millis(100);
+const OVERLAY: &str = "overlay";
 
 #[derive(Default)]
 struct Hotkeys {
@@ -25,27 +31,54 @@ struct Hotkeys {
     record: Option<Shortcut>,
 }
 
+/// The scenario being built or played, one per Target mode, so switching modes loses nothing.
 #[derive(Default)]
+struct Working {
+    screen: Scenario,
+    window: Scenario,
+}
+
+impl Working {
+    fn get(&mut self, mode: ClickMode) -> &mut Scenario {
+        let slot = match mode {
+            ClickMode::Screen => &mut self.screen,
+            ClickMode::Window => &mut self.window,
+        };
+        slot.mode = mode;
+        slot
+    }
+}
+
+/// The screen area the overlay covers, in physical pixels.
+#[derive(Clone, Copy, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct OverlayFrame {
+    x: i32,
+    y: i32,
+    width: u32,
+    height: u32,
+    scale: f64,
+}
+
 struct AppState {
     config: Mutex<ClickConfig>,
     hotkeys: Mutex<Hotkeys>,
-    records: Mutex<Vec<Record>>,
+    working: Mutex<Working>,
+    library: Mutex<Library>,
     /// The window Window mode clicks into.
     target: Mutex<Option<Hwnd>>,
+    overlay: Mutex<Option<OverlayFrame>>,
     clicker: Clicker,
 }
 
 impl AppState {
-    /// The Smart Click points that count in the current mode: all of them on screen, only the
-    /// ones picked in the target window in Window mode.
-    fn record_count(&self) -> usize {
-        let mode = self.config.lock().unwrap().mode;
-        let target = *self.target.lock().unwrap();
-        let records = self.records.lock().unwrap();
-        match mode {
-            ClickMode::Screen => records.len(),
-            ClickMode::Window => records.iter().filter(|r| Some(r.hwnd) == target).count(),
-        }
+    fn mode(&self) -> ClickMode {
+        self.config.lock().unwrap().mode
+    }
+
+    fn current_scenario(&self) -> Scenario {
+        let mode = self.mode();
+        self.working.lock().unwrap().get(mode).clone()
     }
 }
 
@@ -56,26 +89,50 @@ struct Status {
     clicks: u64,
 }
 
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ScenarioSummary {
+    id: String,
+    name: String,
+    mode: ClickMode,
+    steps: usize,
+}
+
+/// What the main window shows about scenarios.
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ScenarioState {
+    current: Scenario,
+    library: Vec<ScenarioSummary>,
+}
+
+fn scenario_state(state: &AppState) -> ScenarioState {
+    let library = state
+        .library
+        .lock()
+        .unwrap()
+        .all()
+        .iter()
+        .map(|s| ScenarioSummary {
+            id: s.id.clone(),
+            name: s.name.clone(),
+            mode: s.mode,
+            steps: s.steps.len(),
+        })
+        .collect();
+    ScenarioState { current: state.current_scenario(), library }
+}
+
 fn main_window(app: &AppHandle) -> Option<WebviewWindow> {
     app.get_webview_window("main")
-}
-
-#[cfg(windows)]
-fn own_hwnd(app: &AppHandle) -> Option<Hwnd> {
-    main_window(app).and_then(|w| w.hwnd().ok()).map(|h| h.0 as Hwnd)
-}
-
-#[cfg(not(windows))]
-fn own_hwnd(_: &AppHandle) -> Option<Hwnd> {
-    None
 }
 
 fn emit_status(app: &AppHandle, running: bool, clicks: u64) {
     let _ = app.emit("clicker-status", Status { running, clicks });
 }
 
-fn emit_records(app: &AppHandle) {
-    let _ = app.emit("clicker-records", app.state::<AppState>().record_count());
+fn emit_scenario(app: &AppHandle) {
+    let _ = app.emit("scenario-changed", scenario_state(&app.state::<AppState>()));
 }
 
 fn emit_target(app: &AppHandle, info: Option<WindowInfo>) {
@@ -100,9 +157,12 @@ fn toggle(app: &AppHandle) -> Result<bool, String> {
     if state.clicker.stop() {
         return Ok(false);
     }
+    if app.get_webview_window(OVERLAY).is_some() {
+        return Err("Finish editing the scenario first (Save or Cancel).".into());
+    }
 
     let cfg = state.config.lock().unwrap().clone();
-    let records = state.records.lock().unwrap().clone();
+    let scenario = state.current_scenario();
     let window = match (cfg.mode, *state.target.lock().unwrap()) {
         (ClickMode::Window, Some(hwnd)) => {
             let center = window::client_center(hwnd).ok_or("The target window was closed.")?;
@@ -110,7 +170,7 @@ fn toggle(app: &AppHandle) -> Result<bool, String> {
         }
         _ => None,
     };
-    let plan = RunPlan::from_config(&cfg, &records, input::cursor_pos(), window)?;
+    let plan = RunPlan::from_config(&cfg, &scenario, input::cursor_pos(), window)?;
     let signal = state.clicker.begin();
 
     if cfg.hide_on_start
@@ -147,33 +207,54 @@ fn toggle(app: &AppHandle) -> Result<bool, String> {
     Ok(true)
 }
 
-/// Adds the pointer position to the Smart Click points. In Window mode the window under the
-/// pointer also becomes the target, so one key press picks both the window and the spot.
-fn record_point(app: &AppHandle) {
-    let Some(screen) = input::cursor_pos() else { return };
+/// Adds the pointer position as a new scenario step. In Window mode the window under the pointer
+/// also becomes the target, so one key press picks both the window and the spot.
+fn record_point(app: &AppHandle) -> Result<(), String> {
+    if app.get_webview_window(OVERLAY).is_some() {
+        return Ok(()); // the overlay adds points with the mouse
+    }
+    let Some(screen) = input::cursor_pos() else { return Ok(()) };
     let state = app.state::<AppState>();
-    let mode = state.config.lock().unwrap().mode;
-    let root = window::root_at(screen);
-    let client = root.and_then(|h| window::screen_to_client(h, screen));
+    let cfg = state.config.lock().unwrap().clone();
 
-    let record = match (root, client) {
-        (Some(hwnd), Some(client)) => Record { screen, hwnd, client },
-        _ if mode == ClickMode::Screen => Record { screen, hwnd: 0, client: screen },
-        _ => return,
+    let (x, y) = match cfg.mode {
+        ClickMode::Screen => (screen.x, screen.y),
+        ClickMode::Window => {
+            let root = window::root_at(screen).ok_or("No window under the pointer.")?;
+            if window::is_own(root) {
+                return Err(
+                    "Point at the window to click (not this one), then press the Record hotkey."
+                        .into(),
+                );
+            }
+            let info = window::info(root).ok_or("No window under the pointer.")?;
+            let client = window::screen_to_client(root, screen).ok_or("No window under the pointer.")?;
+            let previous = *state.target.lock().unwrap();
+            let has_steps = !state.working.lock().unwrap().get(ClickMode::Window).steps.is_empty();
+            if has_steps && previous.is_some_and(|h| h != root) {
+                return Err(format!(
+                    "This scenario clicks into another window. Clear it or start a new scenario to use \"{}\".",
+                    info.title
+                ));
+            }
+            if previous != Some(root) {
+                *state.target.lock().unwrap() = Some(root);
+                emit_target(app, Some(info.clone()));
+            }
+            state.working.lock().unwrap().get(ClickMode::Window).target =
+                Some(TargetMatch { process: info.process, title: info.title });
+            (client.x, client.y)
+        }
     };
 
-    if mode == ClickMode::Window {
-        if Some(record.hwnd) == own_hwnd(app) {
-            emit_error(app, "Point at the window to click (not this one), then press the Record hotkey.");
-            return;
-        }
-        let changed = state.target.lock().unwrap().replace(record.hwnd) != Some(record.hwnd);
-        if changed {
-            emit_target(app, window::info(record.hwnd));
-        }
+    {
+        let mut working = state.working.lock().unwrap();
+        let scenario = working.get(cfg.mode);
+        let delay_ms = scenario.next_delay();
+        scenario.steps.push(Step { x, y, button: cfg.button, click_type: cfg.click_type, delay_ms });
     }
-    state.records.lock().unwrap().push(record);
-    emit_records(app);
+    emit_scenario(app);
+    Ok(())
 }
 
 fn on_shortcut(app: &AppHandle, shortcut: &Shortcut, state: ShortcutState) {
@@ -185,12 +266,15 @@ fn on_shortcut(app: &AppHandle, shortcut: &Shortcut, state: ShortcutState) {
         let hotkeys = state.hotkeys.lock().unwrap();
         (hotkeys.toggle.as_ref() == Some(shortcut), hotkeys.record.as_ref() == Some(shortcut))
     };
-    if is_toggle {
-        if let Err(error) = toggle(app) {
-            emit_error(app, &error);
-        }
+    let result = if is_toggle {
+        toggle(app).map(|_| ())
     } else if is_record {
-        record_point(app);
+        record_point(app)
+    } else {
+        Ok(())
+    };
+    if let Err(error) = result {
+        emit_error(app, &error);
     }
 }
 
@@ -203,8 +287,15 @@ fn parse_hotkey(hotkey: &Hotkey) -> Result<Option<Shortcut>, String> {
 
 #[tauri::command]
 fn set_config(app: AppHandle, config: ClickConfig, state: State<'_, AppState>) {
-    *state.config.lock().unwrap() = config;
-    emit_records(&app);
+    let mode_changed = {
+        let mut current = state.config.lock().unwrap();
+        let changed = current.mode != config.mode;
+        *current = config;
+        changed
+    };
+    if mode_changed {
+        emit_scenario(&app);
+    }
 }
 
 /// Replaces both global hotkeys. On failure the previous ones stay registered.
@@ -256,17 +347,6 @@ fn stop_clicking(state: State<'_, AppState>) -> bool {
 }
 
 #[tauri::command]
-fn clear_records(app: AppHandle, state: State<'_, AppState>) {
-    state.records.lock().unwrap().clear();
-    emit_records(&app);
-}
-
-#[tauri::command]
-fn record_count(state: State<'_, AppState>) -> usize {
-    state.record_count()
-}
-
-#[tauri::command]
 fn is_running(state: State<'_, AppState>) -> bool {
     state.clicker.is_running()
 }
@@ -286,43 +366,279 @@ fn get_target(state: State<'_, AppState>) -> Option<WindowInfo> {
     state.target.lock().unwrap().and_then(window::info)
 }
 
-/// Chooses the window Window mode clicks into (`None` clears it).
+/// Chooses the window Window mode clicks into (`None` clears it). The Window scenario then
+/// belongs to that window.
 #[tauri::command]
-fn set_target(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    hwnd: Option<Hwnd>,
-) -> Result<Option<WindowInfo>, String> {
+fn set_target(state: State<'_, AppState>, hwnd: Option<Hwnd>) -> Result<Option<WindowInfo>, String> {
     let info = match hwnd {
         Some(hwnd) => Some(window::info(hwnd).ok_or("That window was closed.")?),
         None => None,
     };
     *state.target.lock().unwrap() = hwnd;
-    emit_records(&app);
+    if let Some(info) = &info {
+        state.working.lock().unwrap().get(ClickMode::Window).target =
+            Some(TargetMatch { process: info.process.clone(), title: info.title.clone() });
+    }
     Ok(info)
+}
+
+#[tauri::command]
+fn get_scenarios(state: State<'_, AppState>) -> ScenarioState {
+    scenario_state(&state)
+}
+
+/// Removes every step of the current scenario (it stays selected).
+#[tauri::command]
+fn clear_steps(app: AppHandle, state: State<'_, AppState>) {
+    let mode = state.mode();
+    state.working.lock().unwrap().get(mode).steps.clear();
+    emit_scenario(&app);
+}
+
+/// Starts a new, unsaved scenario in the current mode.
+#[tauri::command]
+fn new_scenario(app: AppHandle, state: State<'_, AppState>) {
+    let mode = state.mode();
+    *state.working.lock().unwrap().get(mode) = Scenario::empty(mode);
+    emit_scenario(&app);
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Loaded {
+    mode: ClickMode,
+    target: Option<WindowInfo>,
+    /// Set when a Window scenario's window could not be found.
+    warning: Option<String>,
+}
+
+/// Makes a saved scenario the current one, switching to its Target mode. For a Window scenario
+/// the matching open window becomes the target.
+#[tauri::command]
+fn load_scenario(app: AppHandle, state: State<'_, AppState>, id: String) -> Result<Loaded, String> {
+    let scenario = state.library.lock().unwrap().get(&id).cloned().ok_or("That scenario was deleted.")?;
+    let mode = scenario.mode;
+    state.config.lock().unwrap().mode = mode;
+
+    let mut loaded = Loaded { mode, target: None, warning: None };
+    if let (ClickMode::Window, Some(wanted)) = (mode, &scenario.target) {
+        match match_window(&window::list_windows(), wanted) {
+            Some(hwnd) => {
+                *state.target.lock().unwrap() = Some(hwnd);
+                loaded.target = window::info(hwnd);
+                emit_target(&app, loaded.target.clone());
+            }
+            None => {
+                loaded.warning = Some(format!(
+                    "Open \"{}\" ({}), then choose its window.",
+                    wanted.title, wanted.process
+                ));
+            }
+        }
+    }
+    *state.working.lock().unwrap().get(mode) = scenario;
+    emit_scenario(&app);
+    Ok(loaded)
+}
+
+/// Deletes a saved scenario. If it is the current one, its steps stay as an unsaved scenario.
+#[tauri::command]
+fn delete_scenario(app: AppHandle, state: State<'_, AppState>, id: String) -> Result<(), String> {
+    state.library.lock().unwrap().delete(&id)?;
+    {
+        let mut guard = state.working.lock().unwrap();
+        let working = &mut *guard;
+        for slot in [&mut working.screen, &mut working.window] {
+            if slot.id == id {
+                slot.id.clear();
+            }
+        }
+    }
+    emit_scenario(&app);
+    Ok(())
+}
+
+/// Saves the current scenario under a name (a new copy when `as_new`).
+#[tauri::command]
+fn save_scenario(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    name: String,
+    as_new: bool,
+) -> Result<(), String> {
+    let mode = state.mode();
+    let mut scenario = state.current_scenario();
+    scenario.name = name;
+    if as_new {
+        scenario.id.clear();
+    }
+    let saved = state.library.lock().unwrap().save(scenario)?;
+    *state.working.lock().unwrap().get(mode) = saved;
+    emit_scenario(&app);
+    Ok(())
+}
+
+/// Opens the full-screen overlay to edit the current scenario's points.
+///
+/// Async on purpose: creating a window from a synchronous command blocks the event loop on
+/// Windows, and the new webview never finishes loading.
+#[tauri::command]
+async fn open_overlay(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    if state.clicker.is_running() {
+        return Err("Stop clicking before editing the scenario.".into());
+    }
+    if let Some(existing) = app.get_webview_window(OVERLAY) {
+        let _ = existing.set_focus();
+        return Ok(());
+    }
+    let main = main_window(&app).ok_or("The main window is gone.")?;
+    let mode = state.mode();
+    let target = *state.target.lock().unwrap();
+    let client = target.and_then(window::client_rect);
+    if mode == ClickMode::Window && client.is_none() {
+        return Err("Choose a target window first (and keep it open).".into());
+    }
+
+    // The monitor holding the target window in Window mode, else the one holding this app.
+    let monitor = match client {
+        Some(r) if mode == ClickMode::Window => main
+            .monitor_from_point(f64::from(r.x + r.width / 2), f64::from(r.y + r.height / 2))
+            .ok()
+            .flatten(),
+        _ => None,
+    }
+    .or_else(|| main.current_monitor().ok().flatten())
+    .or_else(|| main.primary_monitor().ok().flatten())
+    .ok_or("No monitor found.")?;
+    let frame = OverlayFrame {
+        x: monitor.position().x,
+        y: monitor.position().y,
+        width: monitor.size().width,
+        height: monitor.size().height,
+        scale: monitor.scale_factor(),
+    };
+    *state.overlay.lock().unwrap() = Some(frame);
+
+    let overlay = WebviewWindowBuilder::new(&app, OVERLAY, WebviewUrl::App("overlay.html".into()))
+        .title("AutoClick Studio - Edit scenario")
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .resizable(false)
+        .position(f64::from(frame.x) / frame.scale, f64::from(frame.y) / frame.scale)
+        .inner_size(f64::from(frame.width) / frame.scale, f64::from(frame.height) / frame.scale)
+        .focused(true)
+        .build()
+        .map_err(|e| e.to_string())?;
+    // Exact physical placement, whatever the scale of the monitors around it.
+    let _ = overlay.set_position(PhysicalPosition::new(frame.x, frame.y));
+    let _ = overlay.set_size(PhysicalSize::new(frame.width, frame.height));
+    let _ = main.minimize();
+    Ok(())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct OverlayData {
+    frame: OverlayFrame,
+    mode: ClickMode,
+    /// The target window's client area (Window mode), where points live.
+    window: Option<ClientRect>,
+    window_title: Option<String>,
+    scenario: Scenario,
+}
+
+#[tauri::command]
+fn overlay_data(state: State<'_, AppState>) -> Result<OverlayData, String> {
+    let frame = state.overlay.lock().unwrap().ok_or("The overlay is not open.")?;
+    let mode = state.mode();
+    let target = *state.target.lock().unwrap();
+    Ok(OverlayData {
+        frame,
+        mode,
+        window: target.and_then(window::client_rect).filter(|_| mode == ClickMode::Window),
+        window_title: target.and_then(window::info).map(|i| i.title),
+        scenario: state.current_scenario(),
+    })
+}
+
+/// Closes the overlay. With `edited`, its name, loops and steps replace the current scenario's;
+/// with `save` too, the scenario is saved to the library.
+#[tauri::command]
+async fn overlay_finish(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    edited: Option<Scenario>,
+    save: bool,
+) -> Result<(), String> {
+    if let Some(edited) = edited {
+        let mode = state.mode();
+        let mut scenario = state.current_scenario();
+        scenario.name = edited.name;
+        scenario.loops = edited.loops;
+        scenario.steps = edited.steps;
+        if save {
+            scenario = state.library.lock().unwrap().save(scenario)?;
+        }
+        *state.working.lock().unwrap().get(mode) = scenario;
+    }
+    if let Some(overlay) = app.get_webview_window(OVERLAY) {
+        let _ = overlay.close();
+    }
+    emit_scenario(&app);
+    Ok(())
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .manage(AppState::default())
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, shortcut, event| on_shortcut(app, shortcut, event.state()))
                 .build(),
         )
+        .setup(|app| {
+            let path = app.path().app_data_dir()?.join("scenarios.json");
+            app.manage(AppState {
+                config: Mutex::default(),
+                hotkeys: Mutex::default(),
+                working: Mutex::default(),
+                library: Mutex::new(Library::load(path)),
+                target: Mutex::default(),
+                overlay: Mutex::default(),
+                clicker: Clicker::default(),
+            });
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            // However the overlay goes away (Save, Cancel, Alt+F4), bring the main window back.
+            if window.label() == OVERLAY && matches!(event, WindowEvent::Destroyed) {
+                let app = window.app_handle();
+                *app.state::<AppState>().overlay.lock().unwrap() = None;
+                bring_back(app);
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             set_config,
             set_hotkeys,
             toggle_clicking,
             stop_clicking,
-            clear_records,
-            record_count,
             is_running,
             set_always_on_top,
             list_windows,
             get_target,
             set_target,
+            get_scenarios,
+            clear_steps,
+            new_scenario,
+            load_scenario,
+            delete_scenario,
+            save_scenario,
+            open_overlay,
+            overlay_data,
+            overlay_finish,
         ])
         .run(tauri::generate_context!())
         .expect("error while running AutoClick Studio");

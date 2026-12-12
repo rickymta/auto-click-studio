@@ -15,10 +15,18 @@ Phần mềm auto click cho Windows, viết bằng Rust + Tauri 2 (giao diện V
 | Keep on Top | Cửa sổ luôn nằm trên |
 | Hide AutoClick | Thu nhỏ cửa sổ khi đang click |
 | Show AutoClick | Hiện lại cửa sổ khi dừng click |
-| Smart Click | Bấm **Record Hotkey** (mặc định **F4**) để ghi vị trí con trỏ; khi bật Smart Click, chương trình click lần lượt qua các điểm đã ghi. **Clear** xoá danh sách |
+| Scenario (Smart Click) | Kịch bản = danh sách điểm click theo thứ tự, **mỗi điểm có thời gian chờ riêng**, nút chuột và kiểu click riêng. Thêm điểm bằng **Record Hotkey** (F4) hoặc **Edit on screen**. Lưu thành nhiều kịch bản có tên, chọn lại trong danh sách. Tick **Run scenario** để chạy; **Loops** = số vòng (0 = lặp đến khi dừng) |
 | Trạng thái | Thanh trạng thái hiện đang chạy / đã dừng và số lần click |
 
-Cài đặt được lưu lại giữa các lần mở. Các điểm Smart Click chỉ giữ trong phiên chạy.
+Cài đặt được lưu lại giữa các lần mở. Kịch bản đã lưu nằm ở `%APPDATA%\dev.autoclickstudio.desktop\scenarios.json`.
+
+### Lớp phủ chỉnh kịch bản (Edit on screen)
+
+- Phủ mờ màn hình đang chứa app (chế độ Window: màn hình chứa cửa sổ đích, có khung nét đứt quanh cửa sổ đó).
+- **Click** chỗ trống để thêm điểm · **kéo** điểm để di chuyển · **chọn** điểm để chỉnh *Wait after click* (ms), nút chuột, Single/Double, đổi thứ tự, xoá; *Same wait for all* áp thời gian cho mọi điểm.
+- Thanh công cụ: tên, số vòng (Loops), tổng thời gian một vòng; **Save** (lưu vào danh sách, Ctrl+S), **Apply** (dùng ngay, không lưu), **Cancel** (Esc). Nút ⇅ chuyển thanh lên/xuống.
+- Kịch bản chế độ Window nhớ chương trình + tiêu đề cửa sổ; khi chọn lại, app tự tìm cửa sổ đó (cùng tiêu đề, hoặc cửa sổ duy nhất của chương trình đó).
+- Màn hình nhiều độ phóng to khác nhau: lớp phủ chuẩn trên một màn hình tại một thời điểm.
 
 ### Chế độ Window (background)
 
@@ -57,4 +65,5 @@ pnpm tauri build
 - `src-tauri/src/input.rs` — gọi Win32 `SendInput` / `SetCursorPos`, timer 1 ms
 - `src-tauri/src/window.rs` — liệt kê cửa sổ, tìm cửa sổ dưới con trỏ, click nền bằng `PostMessage`
 - `src-tauri/src/lib.rs` — lệnh Tauri, global hotkey, ẩn/hiện cửa sổ
-- `src/` — giao diện và lưu cài đặt
+- `src-tauri/src/scenario.rs` — kịch bản, lưu file JSON, tìm lại cửa sổ đích
+- `src/` — giao diện chính (`main.ts`), lớp phủ (`overlay.ts`, `overlay.html`), cài đặt và hình học lớp phủ

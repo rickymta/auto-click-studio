@@ -1,6 +1,8 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
+import { formatDelay, roundTime, summaryLabel, type ScenarioState } from "./scenario";
+
 import {
   COUNTER_MAX,
   DEFAULT_SETTINGS,
@@ -58,8 +60,14 @@ const el = {
   hideOnStart: $<HTMLInputElement>("hideOnStart"),
   showOnStop: $<HTMLInputElement>("showOnStop"),
   smartClick: $<HTMLInputElement>("smartClick"),
-  recordCount: $<HTMLOutputElement>("recordCount"),
+  stepCount: $<HTMLOutputElement>("stepCount"),
   clearRecords: $<HTMLButtonElement>("clearRecords"),
+  scenarioSelect: $<HTMLSelectElement>("scenarioSelect"),
+  scenarioInfo: $<HTMLParagraphElement>("scenarioInfo"),
+  saveScenario: $<HTMLButtonElement>("saveScenario"),
+  editScenario: $<HTMLButtonElement>("editScenario"),
+  newScenario: $<HTMLButtonElement>("newScenario"),
+  deleteScenario: $<HTMLButtonElement>("deleteScenario"),
   resetSettings: $<HTMLButtonElement>("resetSettings"),
   helpButton: $<HTMLButtonElement>("helpButton"),
   helpDialog: $<HTMLDialogElement>("helpDialog"),
@@ -88,6 +96,11 @@ const runControls: (HTMLInputElement | HTMLSelectElement | HTMLButtonElement)[] 
   el.recordModifier,
   el.recordKey,
   el.clearRecords,
+  el.scenarioSelect,
+  el.saveScenario,
+  el.editScenario,
+  el.newScenario,
+  el.deleteScenario,
   el.resetSettings,
 ];
 
@@ -95,7 +108,14 @@ let settings: Settings = loadSettings(localStorage);
 let status: Status = { running: false, clicks: 0 };
 let windows: WindowInfo[] = [];
 let target: WindowInfo | null = null;
-let recordCount = 0;
+let scenarios: ScenarioState = {
+  current: { id: "", name: "", mode: "screen", target: null, steps: [], loops: 0 },
+  library: [],
+};
+let deleteArmed: number | undefined;
+
+/** Points in the current scenario. */
+const stepCount = () => scenarios.current.steps.length;
 let messageTimer: number | undefined;
 
 function fillOptions(select: HTMLSelectElement, values: readonly string[]) {
@@ -138,15 +158,44 @@ function renderHint() {
   let hint: string;
   if (!target) {
     hint = `Choose a window above, or ${pick}.`;
-  } else if (recordCount === 0) {
-    hint = `Clicks the middle of the window. To click a spot, ${pick}.`;
-  } else if (settings.smartClick && recordCount > 1) {
-    hint = `Clicks ${recordCount} picked spots in turn. The pointer stays free.`;
+  } else if (stepCount() === 0) {
+    hint = `Clicks the middle of the window. To click a spot, ${pick} or use Edit on screen.`;
+  } else if (settings.smartClick) {
+    hint = `Plays the scenario's ${stepCount()} point(s) in this window. The pointer stays free.`;
   } else {
-    hint = `Clicks the last picked spot. The pointer stays free.`;
+    hint = `Clicks the scenario's last point. The pointer stays free.`;
   }
   el.targetHint.textContent = hint;
   el.targetHint.classList.toggle("warn", !target);
+}
+
+function renderScenarios() {
+  const { current, library } = scenarios;
+  const options = library.map((s) => new Option(summaryLabel(s), s.id));
+  if (!current.id) {
+    const label = current.steps.length ? `(unsaved: ${current.steps.length} pt)` : "(new scenario)";
+    options.unshift(new Option(label, ""));
+  }
+  el.scenarioSelect.replaceChildren(...options);
+  el.scenarioSelect.value = current.id;
+
+  el.stepCount.value = String(current.steps.length);
+  const loops = current.loops === 0 ? "repeats until stopped" : `${current.loops} round(s)`;
+  el.scenarioInfo.textContent = current.steps.length
+    ? `One round takes ${formatDelay(roundTime(current.steps))} · ${loops}.`
+    : "No points yet: press Edit on screen, or point and press the Record hotkey.";
+  if (!status.running) {
+    el.deleteScenario.disabled = !current.id;
+    el.clearRecords.disabled = current.steps.length === 0;
+    el.saveScenario.disabled = current.steps.length === 0;
+  }
+  renderHint();
+}
+
+function disarmDelete() {
+  window.clearTimeout(deleteArmed);
+  deleteArmed = undefined;
+  el.deleteScenario.textContent = "Delete";
 }
 
 async function refreshWindows() {
@@ -184,6 +233,7 @@ function renderStatus() {
   el.counterLimit.disabled ||= !settings.counterEnabled;
   // Background clicks never move the pointer, so there is nothing to freeze.
   el.freezePointer.disabled ||= settings.mode === "window";
+  renderScenarios();
   el.app.classList.toggle("screen-mode", settings.mode === "screen");
 
   if (status.running) {
@@ -225,10 +275,28 @@ async function applyHotkeys(toggle: Hotkey, record: Hotkey) {
   }
 }
 
-function setRecordCount(count: number) {
-  recordCount = count;
-  el.recordCount.value = String(count);
-  renderHint();
+function setScenarios(next: ScenarioState) {
+  scenarios = next;
+  renderScenarios();
+}
+
+async function loadScenario(id: string) {
+  try {
+    const loaded = await call<{ mode: Settings["mode"]; target: WindowInfo | null; warning: string | null }>(
+      "load_scenario",
+      { id },
+    );
+    if (!loaded) return;
+    if (loaded.target) target = loaded.target;
+    if (loaded.warning) showMessage(loaded.warning);
+    if (loaded.mode !== settings.mode) {
+      await commit({ ...settings, mode: loaded.mode });
+      render();
+    }
+    if (settings.mode === "window") await refreshWindows();
+  } catch (e) {
+    showMessage(String(e));
+  }
 }
 
 function wire() {
@@ -303,9 +371,41 @@ function wire() {
     );
   }
 
-  el.clearRecords.addEventListener("click", async () => {
-    await call("clear_records");
-    if (!tauri) setRecordCount(0);
+  el.clearRecords.addEventListener("click", () => call("clear_steps"));
+  el.newScenario.addEventListener("click", () => call("new_scenario"));
+  el.scenarioSelect.addEventListener("change", () => {
+    if (el.scenarioSelect.value) loadScenario(el.scenarioSelect.value);
+  });
+  el.saveScenario.addEventListener("click", async () => {
+    try {
+      await call("save_scenario", { name: scenarios.current.name, asNew: false });
+    } catch (e) {
+      showMessage(String(e));
+    }
+  });
+  el.editScenario.addEventListener("click", async () => {
+    try {
+      await call("open_overlay");
+      if (!tauri) window.open("/overlay.html", "_blank");
+    } catch (e) {
+      showMessage(String(e));
+    }
+  });
+  // Deleting asks for a second click within a few seconds.
+  el.deleteScenario.addEventListener("click", async () => {
+    const id = scenarios.current.id;
+    if (!id) return;
+    if (deleteArmed === undefined) {
+      el.deleteScenario.textContent = "Sure?";
+      deleteArmed = window.setTimeout(disarmDelete, 3000);
+      return;
+    }
+    disarmDelete();
+    try {
+      await call("delete_scenario", { id });
+    } catch (e) {
+      showMessage(String(e));
+    }
   });
   el.resetSettings.addEventListener("click", async () => {
     await applyHotkeys(DEFAULT_SETTINGS.toggleHotkey, DEFAULT_SETTINGS.recordHotkey);
@@ -331,7 +431,7 @@ async function init() {
     status = event.payload;
     renderStatus();
   });
-  await listen<number>("clicker-records", (event) => setRecordCount(event.payload));
+  await listen<ScenarioState>("scenario-changed", (event) => setScenarios(event.payload));
   await listen<WindowInfo | null>("clicker-target", async (event) => {
     target = event.payload;
     await refreshWindows();
@@ -348,7 +448,8 @@ async function init() {
   }
   target = (await call<WindowInfo | null>("get_target")) ?? null;
   await refreshWindows();
-  setRecordCount((await call<number>("record_count")) ?? 0);
+  const loaded = await call<ScenarioState>("get_scenarios");
+  if (loaded) setScenarios(loaded);
   status = { running: (await call<boolean>("is_running")) ?? false, clicks: 0 };
   renderStatus();
 }

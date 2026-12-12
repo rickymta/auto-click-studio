@@ -11,15 +11,6 @@ pub struct Point {
     pub y: i32,
 }
 
-/// A recorded Smart Click point: where it is on screen, and where it is inside the top-level
-/// window that was under it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Record {
-    pub screen: Point,
-    pub hwnd: Hwnd,
-    pub client: Point,
-}
-
 /// What the click loop needs from the system; tests replace it with a recorder.
 pub trait InputBackend {
     /// Screen mode: move the real pointer.

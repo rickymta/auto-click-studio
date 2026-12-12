@@ -1,0 +1,288 @@
+:root {
+  --accent: #1f5fbf;
+  --accent-soft: #e6efff;
+  --line: #c9ced8;
+  --text: #1d2330;
+  --muted: #667085;
+  --danger: #b42318;
+  font-family: "Segoe UI", system-ui, sans-serif;
+  font-size: 13px;
+  color: var(--text);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+html,
+body {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  user-select: none;
+}
+
+/* Slightly tinted so the whole screen takes clicks and it is clear the overlay is on. */
+.shade {
+  position: fixed;
+  inset: 0;
+  background: rgba(12, 24, 48, 0.28);
+  cursor: crosshair;
+}
+
+.window-box {
+  position: fixed;
+  border: 2px dashed #9cc4ff;
+  background: rgba(156, 196, 255, 0.1);
+  pointer-events: none;
+}
+
+.window-box span {
+  position: absolute;
+  left: 0;
+  bottom: 100%;
+  padding: 2px 8px;
+  border-radius: 4px 4px 0 0;
+  background: #1f5fbf;
+  color: #fff;
+  font-size: 12px;
+  white-space: nowrap;
+  max-width: 480px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lines {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.lines .path {
+  fill: none;
+  stroke: #ffd166;
+  stroke-width: 2;
+  stroke-dasharray: 6 4;
+}
+
+.lines .back {
+  fill: none;
+  stroke: rgba(255, 209, 102, 0.45);
+  stroke-width: 1.5;
+  stroke-dasharray: 2 6;
+}
+
+.marker {
+  position: fixed;
+  width: 28px;
+  height: 28px;
+  margin: -14px 0 0 -14px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #fff;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+  cursor: grab;
+  touch-action: none;
+}
+
+.marker.selected {
+  background: #e8590c;
+  outline: 3px solid rgba(232, 89, 12, 0.4);
+}
+
+.marker.dragging {
+  cursor: grabbing;
+}
+
+/* The exact click spot. */
+.marker::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 4px;
+  height: 4px;
+  margin: -2px 0 0 -2px;
+  border-radius: 50%;
+  background: #fff;
+}
+
+.marker .num {
+  position: absolute;
+  top: -18px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 0 5px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.65);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.marker .delay {
+  position: absolute;
+  top: 30px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 1px 6px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.92);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.marker .kind {
+  font-size: 10px;
+}
+
+.toolbar {
+  position: fixed;
+  left: 50%;
+  top: 12px;
+  transform: translateX(-50%);
+  width: min(1100px, calc(100% - 24px));
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.97);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.3);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.toolbar.bottom {
+  top: auto;
+  bottom: 12px;
+}
+
+.bar-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.bar-title {
+  color: var(--accent);
+}
+
+.step-row {
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+
+.step-title {
+  color: #e8590c;
+}
+
+.bar-field {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.spacer {
+  flex: 1;
+}
+
+input,
+select,
+button {
+  font: inherit;
+  color: inherit;
+}
+
+input,
+select {
+  height: 26px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: #fff;
+  padding: 0 5px;
+}
+
+#name {
+  width: 180px;
+}
+
+#loops {
+  width: 70px;
+  text-align: right;
+}
+
+#delay {
+  width: 90px;
+  text-align: right;
+}
+
+button {
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: #fff;
+  cursor: pointer;
+}
+
+button:hover:not(:disabled) {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+button.primary:hover {
+  background: #184c99;
+}
+
+button.danger {
+  color: var(--danger);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.summary,
+.hint {
+  color: var(--muted);
+}
+
+.hint {
+  margin: 0;
+  font-size: 12px;
+}
+
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 40px;
+  transform: translateX(-50%);
+  padding: 8px 16px;
+  border-radius: 6px;
+  background: rgba(180, 35, 24, 0.95);
+  color: #fff;
+  font-weight: 600;
+  pointer-events: none;
+}

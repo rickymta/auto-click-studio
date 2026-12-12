@@ -96,18 +96,6 @@
           </label>
         </fieldset>
 
-        <fieldset class="box smart">
-          <legend>Smart Click</legend>
-          <label class="check" title="Click the recorded points in turn">
-            <input type="checkbox" id="smartClick" /> Smart Click
-          </label>
-          <div class="records">
-            <span>Records:</span>
-            <output id="recordCount">0</output>
-          </div>
-          <button type="button" id="clearRecords">Clear</button>
-        </fieldset>
-
         <fieldset class="box hotkey">
           <legend>Record Hotkey</legend>
           <div class="hotkey-row">
@@ -119,6 +107,27 @@
           </div>
         </fieldset>
       </div>
+
+      <fieldset class="box scenario">
+        <legend>Scenario (Smart Click)</legend>
+        <div class="scenario-row">
+          <label class="check" title="Click the scenario's points in order, each with its own wait">
+            <input type="checkbox" id="smartClick" /> Run scenario
+          </label>
+          <select id="scenarioSelect" aria-label="Scenario"></select>
+          <button type="button" id="saveScenario" title="Save the current points to the list">Save</button>
+        </div>
+        <div class="scenario-row">
+          <span class="muted">Points:</span>
+          <output id="stepCount">0</output>
+          <span class="spacer"></span>
+          <button type="button" id="editScenario" class="primary" title="Show the points on screen to add, move and time them">Edit on screen</button>
+          <button type="button" id="newScenario" title="Start a new, empty scenario">New</button>
+          <button type="button" id="clearRecords" title="Remove every point">Clear</button>
+          <button type="button" id="deleteScenario" class="danger" title="Delete the selected scenario from the list">Delete</button>
+        </div>
+        <p id="scenarioInfo" class="hint scenario-info"></p>
+      </fieldset>
 
       <div class="actions">
         <button type="button" id="resetSettings">Reset Settings</button>
@@ -141,8 +150,11 @@
         <li><b>Counter</b>: stop by itself after that many clicks.</li>
         <li><b>Freeze Pointer</b>: keep clicking where the pointer was when you started, even if you move the
           mouse.</li>
-        <li><b>Smart Click</b>: point somewhere and press the <b>Record hotkey</b> (default <kbd>F4</kbd>) to add a
-          point. With Smart Click on, clicks go to the recorded points in turn. <b>Clear</b> forgets them.</li>
+        <li><b>Scenario</b>: a list of points clicked in order, each with its own wait. Add points by pointing and
+          pressing the <b>Record hotkey</b> (default <kbd>F4</kbd>), or press <b>Edit on screen</b>: click to add a
+          point, drag to move it, pick it to set its wait, button and click type, then <b>Save</b> it under a name.
+          Choose a saved scenario in the list to use it again. Tick <b>Run scenario</b> to play it; <b>Loops</b> sets
+          how many rounds (0 = until stopped).</li>
         <li><b>Window (background)</b>: clicks go straight into one window, so the pointer stays free for other
           work. Choose the window in the list, or point at the spot inside it and press the <b>Record hotkey</b>: that
           picks the window and the spot at once. Without a picked spot it clicks the middle of the window. The window

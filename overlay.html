@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Edit scenario</title>
+    <link rel="stylesheet" href="/src/overlay.css" />
+    <script type="module" src="/src/overlay.ts"></script>
+  </head>
+  <body>
+    <div id="shade" class="shade"></div>
+    <div id="windowBox" class="window-box" hidden><span id="windowLabel"></span></div>
+    <svg id="lines" class="lines" aria-hidden="true"></svg>
+    <div id="markers" class="markers"></div>
+
+    <section id="toolbar" class="toolbar" aria-label="Scenario editor">
+      <div class="bar-row">
+        <strong class="bar-title">Edit scenario</strong>
+        <label class="bar-field">Name <input id="name" type="text" maxlength="60" placeholder="Scenario name" /></label>
+        <label class="bar-field" title="Rounds through all points; 0 repeats until you press the Auto Click hotkey">
+          Loops <input id="loops" type="number" min="0" max="1000000" step="1" />
+        </label>
+        <span id="summary" class="summary"></span>
+        <span class="spacer"></span>
+        <button type="button" id="moveBar" title="Move this bar to the other edge">⇅</button>
+        <button type="button" id="cancel">Cancel</button>
+        <button type="button" id="apply" title="Use these points without saving them to the list">Apply</button>
+        <button type="button" id="save" class="primary" title="Save to the scenario list (Ctrl+S)">Save</button>
+      </div>
+      <div id="stepRow" class="bar-row step-row" hidden>
+        <strong id="stepTitle" class="step-title"></strong>
+        <label class="bar-field">Wait after click
+          <input id="delay" type="number" min="0" max="86400000" step="50" /> ms</label>
+        <label class="bar-field">Button
+          <select id="stepButton">
+            <option value="left">Left</option>
+            <option value="right">Right</option>
+            <option value="middle">Middle</option>
+          </select>
+        </label>
+        <label class="bar-field">Click
+          <select id="stepClick">
+            <option value="single">Single</option>
+            <option value="double">Double</option>
+          </select>
+        </label>
+        <button type="button" id="earlier" title="Click this point earlier">◀ Earlier</button>
+        <button type="button" id="later" title="Click this point later">Later ▶</button>
+        <button type="button" id="applyDelayAll" title="Use this wait for every point">Same wait for all</button>
+        <button type="button" id="deleteStep" class="danger" title="Delete this point (Delete key)">Delete</button>
+      </div>
+      <p id="hint" class="hint"></p>
+    </section>
+    <div id="toast" class="toast" hidden></div>
+  </body>
+</html>
