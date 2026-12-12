@@ -21,6 +21,17 @@ pub enum ClickType {
     Double,
 }
 
+/// How clicks reach their target.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ClickMode {
+    /// Real mouse input at screen positions: the pointer moves.
+    #[default]
+    Screen,
+    /// Mouse messages posted to one chosen window: the pointer stays free.
+    Window,
+}
+
 /// Time between two clicks, split the way the UI shows it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -55,6 +66,7 @@ impl Interval {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ClickConfig {
+    pub mode: ClickMode,
     pub button: MouseButton,
     pub click_type: ClickType,
     /// Stop by itself after `counter_limit` clicks.
@@ -183,5 +195,12 @@ mod tests {
         assert_eq!(cfg.counter_limit, 5);
         assert_eq!(cfg.interval.to_duration(), Duration::from_secs(2));
         assert!(cfg.freeze_pointer && cfg.show_on_stop);
+        assert_eq!(cfg.mode, ClickMode::Screen, "older settings without a mode click the screen");
+    }
+
+    #[test]
+    fn config_reads_window_mode() {
+        let cfg: ClickConfig = serde_json::from_str(r#"{"mode": "window"}"#).unwrap();
+        assert_eq!(cfg.mode, ClickMode::Window);
     }
 }

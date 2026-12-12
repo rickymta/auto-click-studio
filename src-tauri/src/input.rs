@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::config::{ClickType, MouseButton};
+use crate::window::Hwnd;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Point {
@@ -10,10 +11,29 @@ pub struct Point {
     pub y: i32,
 }
 
+/// A recorded Smart Click point: where it is on screen, and where it is inside the top-level
+/// window that was under it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Record {
+    pub screen: Point,
+    pub hwnd: Hwnd,
+    pub client: Point,
+}
+
 /// What the click loop needs from the system; tests replace it with a recorder.
 pub trait InputBackend {
+    /// Screen mode: move the real pointer.
     fn move_to(&mut self, point: Point);
+    /// Screen mode: press the real button where the pointer is.
     fn click(&mut self, button: MouseButton, kind: ClickType);
+    /// Window mode: click a point of a window without touching the pointer.
+    fn post_click(
+        &mut self,
+        hwnd: Hwnd,
+        client: Point,
+        button: MouseButton,
+        kind: ClickType,
+    ) -> Result<(), String>;
 }
 
 /// The real mouse.
@@ -26,6 +46,16 @@ impl InputBackend for SystemInput {
 
     fn click(&mut self, button: MouseButton, kind: ClickType) {
         imp::send_click(button, kind);
+    }
+
+    fn post_click(
+        &mut self,
+        hwnd: Hwnd,
+        client: Point,
+        button: MouseButton,
+        kind: ClickType,
+    ) -> Result<(), String> {
+        crate::window::post_click(hwnd, client, button, kind)
     }
 }
 

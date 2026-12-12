@@ -4,11 +4,13 @@ export const MODIFIERS = ["None", "Ctrl", "Alt", "Shift", "Ctrl+Shift", "Ctrl+Al
 export const KEYS = ["None", "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12"] as const;
 export const BUTTONS = ["left", "right", "middle"] as const;
 export const CLICK_TYPES = ["single", "double"] as const;
+export const CLICK_MODES = ["screen", "window"] as const;
 
 export type Modifier = (typeof MODIFIERS)[number];
 export type Key = (typeof KEYS)[number];
 export type MouseButton = (typeof BUTTONS)[number];
 export type ClickType = (typeof CLICK_TYPES)[number];
+export type ClickMode = (typeof CLICK_MODES)[number];
 
 export interface Hotkey {
   modifier: Modifier;
@@ -25,6 +27,8 @@ export interface Interval {
 }
 
 export interface Settings {
+  /** screen: real mouse, the pointer moves; window: background clicks into one window. */
+  mode: ClickMode;
   button: MouseButton;
   clickType: ClickType;
   counterEnabled: boolean;
@@ -52,6 +56,7 @@ export const INTERVAL_MAX: Interval = {
 export const COUNTER_MAX = 999_999_999;
 
 export const DEFAULT_SETTINGS: Settings = {
+  mode: "screen",
   button: "left",
   clickType: "single",
   counterEnabled: false,
@@ -95,6 +100,7 @@ export function normalizeSettings(raw: unknown): Settings {
     interval[field] = clampInt(iv[field], 0, INTERVAL_MAX[field], d.interval[field]);
   }
   return {
+    mode: pick(v.mode, CLICK_MODES, d.mode),
     button: pick(v.button, BUTTONS, d.button),
     clickType: pick(v.clickType, CLICK_TYPES, d.clickType),
     counterEnabled: bool(v.counterEnabled, d.counterEnabled),
@@ -113,6 +119,7 @@ export function normalizeSettings(raw: unknown): Settings {
 /** The part of the settings the click loop uses (Rust `ClickConfig`). */
 export function toClickConfig(s: Settings) {
   return {
+    mode: s.mode,
     button: s.button,
     clickType: s.clickType,
     counterEnabled: s.counterEnabled,

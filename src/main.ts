@@ -24,6 +24,12 @@ interface Status {
   clicks: number;
 }
 
+interface WindowInfo {
+  hwnd: number;
+  title: string;
+  process: string;
+}
+
 // Outside Tauri (plain browser preview) the backend calls do nothing.
 const tauri = isTauri();
 function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T | undefined> {
@@ -33,6 +39,11 @@ function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T | undef
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
 const el = {
+  app: document.querySelector<HTMLElement>(".app")!,
+  modes: [...document.querySelectorAll<HTMLInputElement>('input[name="mode"]')],
+  targetWindow: $<HTMLSelectElement>("targetWindow"),
+  refreshWindows: $<HTMLButtonElement>("refreshWindows"),
+  targetHint: $<HTMLParagraphElement>("targetHint"),
   button: $<HTMLSelectElement>("button"),
   clickType: $<HTMLSelectElement>("clickType"),
   counterEnabled: $<HTMLInputElement>("counterEnabled"),
@@ -60,6 +71,9 @@ const el = {
 
 /** Controls that change how clicking runs; locked while it runs. */
 const runControls: (HTMLInputElement | HTMLSelectElement | HTMLButtonElement)[] = [
+  ...el.modes,
+  el.targetWindow,
+  el.refreshWindows,
   el.button,
   el.clickType,
   el.counterEnabled,
@@ -79,6 +93,9 @@ const runControls: (HTMLInputElement | HTMLSelectElement | HTMLButtonElement)[] 
 
 let settings: Settings = loadSettings(localStorage);
 let status: Status = { running: false, clicks: 0 };
+let windows: WindowInfo[] = [];
+let target: WindowInfo | null = null;
+let recordCount = 0;
 let messageTimer: number | undefined;
 
 function fillOptions(select: HTMLSelectElement, values: readonly string[]) {
@@ -101,7 +118,45 @@ function formatInterval(ms: number): string {
   return [h && `${h} h`, m && `${m} min`, s && `${s} s`].filter(Boolean).join(" ");
 }
 
+function windowLabel(w: WindowInfo): string {
+  const title = w.title.length > 60 ? `${w.title.slice(0, 57)}…` : w.title;
+  return w.process ? `${title} — ${w.process}` : title;
+}
+
+function renderTarget() {
+  const list = target && !windows.some((w) => w.hwnd === target!.hwnd) ? [target, ...windows] : windows;
+  const none = new Option(list.length ? "— Choose a window —" : "— No windows found —", "");
+  el.targetWindow.replaceChildren(none, ...list.map((w) => new Option(windowLabel(w), String(w.hwnd))));
+  el.targetWindow.value = target ? String(target.hwnd) : "";
+  el.targetWindow.title = target ? windowLabel(target) : "";
+  renderHint();
+}
+
+function renderHint() {
+  const key = hotkeyLabel(settings.recordHotkey);
+  const pick = key ? `point inside it and press ${key}` : "set a Record hotkey to pick a spot";
+  let hint: string;
+  if (!target) {
+    hint = `Choose a window above, or ${pick}.`;
+  } else if (recordCount === 0) {
+    hint = `Clicks the middle of the window. To click a spot, ${pick}.`;
+  } else if (settings.smartClick && recordCount > 1) {
+    hint = `Clicks ${recordCount} picked spots in turn. The pointer stays free.`;
+  } else {
+    hint = `Clicks the last picked spot. The pointer stays free.`;
+  }
+  el.targetHint.textContent = hint;
+  el.targetHint.classList.toggle("warn", !target);
+}
+
+async function refreshWindows() {
+  windows = (await call<WindowInfo[]>("list_windows")) ?? [];
+  renderTarget();
+}
+
 function render() {
+  for (const radio of el.modes) radio.checked = radio.value === settings.mode;
+  el.app.classList.toggle("screen-mode", settings.mode === "screen");
   el.button.value = settings.button;
   el.clickType.value = settings.clickType;
   el.counterEnabled.checked = settings.counterEnabled;
@@ -119,6 +174,7 @@ function render() {
   el.showOnStop.checked = settings.showOnStop;
   el.smartClick.checked = settings.smartClick;
   renderStatus();
+  renderHint();
 }
 
 function renderStatus() {
@@ -126,6 +182,9 @@ function renderStatus() {
   el.status.classList.toggle("running", status.running);
   for (const control of runControls) control.disabled = status.running;
   el.counterLimit.disabled ||= !settings.counterEnabled;
+  // Background clicks never move the pointer, so there is nothing to freeze.
+  el.freezePointer.disabled ||= settings.mode === "window";
+  el.app.classList.toggle("screen-mode", settings.mode === "screen");
 
   if (status.running) {
     el.statusTitle.textContent = "AUTOCLICK IS RUNNING";
@@ -135,7 +194,8 @@ function renderStatus() {
     el.statusDetail.textContent = key ? `${count} · press ${key} to stop` : count;
   } else {
     el.statusTitle.textContent = "AUTOCLICK IS STOPPED";
-    const every = `every ${formatInterval(intervalMs(settings.interval))}`;
+    const where = settings.mode === "window" && target ? ` · into ${target.process || "window"}` : "";
+    const every = `every ${formatInterval(intervalMs(settings.interval))}${where}`;
     el.statusDetail.textContent = key
       ? `Press ${key} to start · ${every}`
       : `Choose an Auto Click hotkey to start · ${every}`;
@@ -146,6 +206,7 @@ async function commit(next: Settings) {
   settings = next;
   saveSettings(localStorage, settings);
   renderStatus();
+  renderHint();
   await call("set_config", { config: toClickConfig(settings) });
 }
 
@@ -164,7 +225,35 @@ async function applyHotkeys(toggle: Hotkey, record: Hotkey) {
   }
 }
 
+function setRecordCount(count: number) {
+  recordCount = count;
+  el.recordCount.value = String(count);
+  renderHint();
+}
+
 function wire() {
+  for (const radio of el.modes) {
+    radio.addEventListener("change", async () => {
+      if (!radio.checked) return;
+      await commit({ ...settings, mode: radio.value as Settings["mode"] });
+      render();
+      if (settings.mode === "window") await refreshWindows();
+    });
+  }
+  el.targetWindow.addEventListener("change", async () => {
+    const hwnd = el.targetWindow.value ? Number(el.targetWindow.value) : null;
+    try {
+      target = (await call<WindowInfo | null>("set_target", { hwnd })) ?? null;
+      if (!tauri) target = windows.find((w) => w.hwnd === hwnd) ?? null;
+    } catch (e) {
+      showMessage(String(e));
+      await refreshWindows();
+    }
+    renderTarget();
+    renderStatus();
+  });
+  el.refreshWindows.addEventListener("click", refreshWindows);
+
   el.button.addEventListener("change", () =>
     commit({ ...settings, button: el.button.value as Settings["button"] }),
   );
@@ -216,7 +305,7 @@ function wire() {
 
   el.clearRecords.addEventListener("click", async () => {
     await call("clear_records");
-    if (!tauri) el.recordCount.value = "0";
+    if (!tauri) setRecordCount(0);
   });
   el.resetSettings.addEventListener("click", async () => {
     await applyHotkeys(DEFAULT_SETTINGS.toggleHotkey, DEFAULT_SETTINGS.recordHotkey);
@@ -233,6 +322,7 @@ async function init() {
   fillOptions(el.toggleKey, KEYS);
   fillOptions(el.recordKey, KEYS);
   render();
+  renderTarget();
   wire();
 
   if (!tauri) return;
@@ -241,9 +331,13 @@ async function init() {
     status = event.payload;
     renderStatus();
   });
-  await listen<number>("clicker-records", (event) => {
-    el.recordCount.value = String(event.payload);
+  await listen<number>("clicker-records", (event) => setRecordCount(event.payload));
+  await listen<WindowInfo | null>("clicker-target", async (event) => {
+    target = event.payload;
+    await refreshWindows();
+    renderStatus();
   });
+  await listen<string>("clicker-error", (event) => showMessage(event.payload));
 
   await call("set_config", { config: toClickConfig(settings) });
   if (settings.keepOnTop) await call("set_always_on_top", { on: true });
@@ -252,7 +346,9 @@ async function init() {
   } catch (e) {
     showMessage(String(e));
   }
-  el.recordCount.value = String((await call<number>("record_count")) ?? 0);
+  target = (await call<WindowInfo | null>("get_target")) ?? null;
+  await refreshWindows();
+  setRecordCount((await call<number>("record_count")) ?? 0);
   status = { running: (await call<boolean>("is_running")) ?? false, clicks: 0 };
   renderStatus();
 }

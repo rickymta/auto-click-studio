@@ -27,6 +27,8 @@ describe("normalizeSettings", () => {
       recordHotkey: { modifier: "Win", key: "Q" },
       freezePointer: "yes",
     });
+    expect(s.mode).toBe("screen");
+    expect(normalizeSettings({ mode: "window" }).mode).toBe("window");
     expect(s.button).toBe("right");
     expect(s.clickType).toBe("single");
     expect(s.counterLimit).toBe(1);
